@@ -1,0 +1,14 @@
+# IDE / build
+.idea/
+out/
+*.iml
+target/
+.maven-cache/
+node_modules/
+dist/
+.expo/
+web-build/
+
+# secrete
+secret.properties
+.env

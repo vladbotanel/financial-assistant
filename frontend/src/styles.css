@@ -1,0 +1,7 @@
+.page-title { font-weight: 600; }
+.money-pos { color: rgb(var(--v-theme-success)); }
+.money-neg { color: rgb(var(--v-theme-error)); }
+.chat-box { height: 460px; overflow-y: auto; }
+.chat-bubble { white-space: pre-wrap; max-width: 80%; }
+.ai-text { white-space: pre-wrap; line-height: 1.6; }
+.color-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
