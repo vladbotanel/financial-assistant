@@ -1,13 +1,25 @@
 import { View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { AppProvider } from '../lib/AppContext';
+import { AppProvider, useApp } from '../lib/AppContext';
 import LiveBanner from '../components/LiveBanner';
+import AuthScreen from '../components/AuthScreen';
+import { Loading } from '../components/ui';
 import { COLORS } from '../lib/format';
 
-export default function RootLayout() {
+/** Fara login vezi doar ecranul de autentificare; dupa login, tab-urile aplicatiei. */
+function Gate() {
+  const { ready, authChecked, userId } = useApp();
+  if (!ready || !authChecked) return <View style={{ flex: 1, backgroundColor: COLORS.background }}><Loading /></View>;
+  if (!userId) {
+    return (
+      <>
+        <StatusBar style="dark" />
+        <AuthScreen />
+      </>
+    );
+  }
   return (
-    <AppProvider>
       <View style={{ flex: 1 }}>
         <StatusBar style="light" />
         <Stack screenOptions={{
@@ -20,6 +32,13 @@ export default function RootLayout() {
         </Stack>
         <LiveBanner />
       </View>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <AppProvider>
+      <Gate />
     </AppProvider>
   );
 }

@@ -12,3 +12,6 @@ web-build/
 # secrete
 secret.properties
 .env
+
+# configurari locale Claude (porturi de test)
+/.claude/

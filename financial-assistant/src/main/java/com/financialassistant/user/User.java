@@ -28,6 +28,15 @@ public class User {
     @Column(nullable = false, length = 3)
     private String currency;
 
+    /** Parola criptata cu BCrypt (niciodata in clar). */
+    @Column(length = 100)
+    private String passwordHash;
+
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.ColumnDefault("'USER'")
+    @Column(nullable = false, length = 10)
+    private Role role = Role.USER;
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime createdAt;

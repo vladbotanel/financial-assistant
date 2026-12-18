@@ -1,5 +1,6 @@
 package com.financialassistant.user;
 
+import com.financialassistant.auth.CurrentUser;
 import com.financialassistant.user.UserDtos.UserRequest;
 import com.financialassistant.user.UserDtos.UserResponse;
 import jakarta.validation.Valid;
@@ -33,6 +34,10 @@ public class UserController {
 
     @PutMapping("/{id}")
     public UserResponse update(@PathVariable Long id, @Valid @RequestBody UserRequest request) {
+        // doar administratorul poate schimba rolul (unui utilizator obisnuit i se ignora campul)
+        if (!CurrentUser.currentIsAdmin()) {
+            request = new UserRequest(request.fullName(), request.email(), request.currency(), request.password(), null);
+        }
         return service.update(id, request);
     }
 

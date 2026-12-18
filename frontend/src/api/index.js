@@ -13,6 +13,13 @@ function crud(path) {
 }
 
 export const usersApi = crud('/users')
+
+export const authApi = {
+  login: (body) => data(http.post('/auth/login', body)),
+  register: (body) => data(http.post('/auth/register', body)),
+  me: () => data(http.get('/auth/me')),
+  logout: () => data(http.post('/auth/logout')),
+}
 export const accountsApi = crud('/accounts')
 export const categoriesApi = crud('/categories')
 export const transactionsApi = crud('/transactions')

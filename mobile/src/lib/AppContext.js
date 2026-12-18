@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { useFocusEffect } from 'expo-router';
 import { Client } from '@stomp/stompjs';
-import { api, setBaseUrl } from './api';
+import { api, setAuthToken, setBaseUrl, setUnauthorizedHandler } from './api';
 
 const AppContext = createContext(null);
 
@@ -22,9 +22,9 @@ export function defaultServerUrl() {
 export function AppProvider({ children }) {
   const [ready, setReady] = useState(false);
   const [serverUrl, setServerUrlState] = useState(defaultServerUrl());
-  const [users, setUsers] = useState([]);
-  const [usersLoaded, setUsersLoaded] = useState(false);
-  const [userId, setUserIdState] = useState(null);
+  const [token, setToken] = useState(null);
+  const [user, setUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [error, setError] = useState(null);
   const [connected, setConnected] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -34,40 +34,81 @@ export function AppProvider({ children }) {
   // 1. citim setarile salvate pe telefon
   useEffect(() => {
     (async () => {
-      const [savedUrl, savedUser] = await Promise.all([
+      const [savedUrl, savedToken] = await Promise.all([
         AsyncStorage.getItem('serverUrl'),
-        AsyncStorage.getItem('userId'),
+        AsyncStorage.getItem('authToken'),
       ]);
       const url = savedUrl || defaultServerUrl();
       setBaseUrl(url);
       setServerUrlState(url);
-      if (savedUser) setUserIdState(Number(savedUser));
+      setAuthToken(savedToken);
+      setToken(savedToken);
       setReady(true);
     })();
   }, []);
 
-  const loadUsers = useCallback(async () => {
-    try {
-      const list = await api.users();
-      setUsers(list);
-      setError(null);
-      setUserIdState((current) => {
-        if (list.some((u) => u.id === current)) return current;
-        const first = list[0]?.id ?? null;
-        if (first) AsyncStorage.setItem('userId', String(first));
-        return first;
-      });
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setUsersLoaded(true);
-    }
+  const clearLogin = useCallback(async () => {
+    setAuthToken(null);
+    setToken(null);
+    setUser(null);
+    await AsyncStorage.removeItem('authToken');
   }, []);
 
-  // 2. dupa ce stim adresa serverului, incarcam utilizatorii
+  // sesiune expirata -> inapoi la ecranul de login
   useEffect(() => {
-    if (ready) loadUsers();
-  }, [ready, serverUrl, loadUsers]);
+    setUnauthorizedHandler(() => { clearLogin(); });
+    return () => setUnauthorizedHandler(null);
+  }, [clearLogin]);
+
+  /** Verifica tokenul salvat: afla cine e utilizatorul sau il sterge daca nu mai e valid. */
+  const checkAuth = useCallback(async () => {
+    if (!token) {
+      setUser(null);
+      setAuthChecked(true);
+      return;
+    }
+    try {
+      setUser(await api.me());
+      setError(null);
+    } catch (e) {
+      if (e.status === 401) await clearLogin();
+      else setError(e.message);
+    } finally {
+      setAuthChecked(true);
+    }
+  }, [token, clearLogin]);
+
+  // 2. dupa ce stim adresa serverului, verificam login-ul
+  useEffect(() => {
+    if (ready) checkAuth();
+  }, [ready, serverUrl, checkAuth]);
+
+  const saveLogin = useCallback(async (res) => {
+    setAuthToken(res.token);
+    setToken(res.token);
+    setUser(res.user);
+    setError(null);
+    await AsyncStorage.setItem('authToken', res.token);
+  }, []);
+
+  const login = useCallback(async (email, password) => {
+    await saveLogin(await api.login(email.trim(), password));
+  }, [saveLogin]);
+
+  const register = useCallback(async (body) => {
+    await saveLogin(await api.register(body));
+  }, [saveLogin]);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      /* iesim local chiar daca serverul nu raspunde */
+    }
+    await clearLogin();
+  }, [clearLogin]);
+
+  const userId = user?.id ?? null;
 
   const refreshUnread = useCallback(async () => {
     if (!userId) return;
@@ -81,11 +122,12 @@ export function AppProvider({ children }) {
 
   // 3. conexiunea WebSocket (STOMP): notificari + evenimente "s-au schimbat datele"
   useEffect(() => {
-    if (!ready || !userId) return undefined;
+    if (!ready || !userId || !token) return undefined;
     refreshUnread();
     const client = new Client({
       brokerURL: serverUrl.replace(/^http/, 'ws') + '/ws',
       reconnectDelay: 5000,
+      connectHeaders: { Authorization: `Bearer ${token}` }, // serverul accepta doar clienti autentificati
       // workaround-uri necesare pentru WebSocket-ul din React Native
       forceBinaryWSFrames: Platform.OS !== 'web',
       appendMissingNULLonIncoming: Platform.OS !== 'web',
@@ -108,7 +150,7 @@ export function AppProvider({ children }) {
       client.deactivate();
       setConnected(false);
     };
-  }, [ready, serverUrl, userId, refreshUnread]);
+  }, [ready, serverUrl, userId, token, refreshUnread]);
 
   const saveServerUrl = useCallback(async (url) => {
     const clean = url.trim().replace(/\/+$/, '');
@@ -117,23 +159,16 @@ export function AppProvider({ children }) {
     await AsyncStorage.setItem('serverUrl', clean);
   }, []);
 
-  const selectUser = useCallback(async (id) => {
-    setUserIdState(id);
-    await AsyncStorage.setItem('userId', String(id));
-  }, []);
-
   const onUpdate = useCallback((fn) => {
     updateListeners.current.add(fn);
     return () => updateListeners.current.delete(fn);
   }, []);
 
-  const currentUser = users.find((u) => u.id === userId) || null;
-
   return (
     <AppContext.Provider value={{
-      ready, usersLoaded, serverUrl, saveServerUrl, users, userId, currentUser, selectUser, loadUsers, error,
-      connected, unread, refreshUnread, banner, setBanner, onUpdate,
-      currency: currentUser?.currency || 'RON',
+      ready, authChecked, serverUrl, saveServerUrl, userId, currentUser: user, login, register, logout, checkAuth,
+      error, connected, unread, refreshUnread, banner, setBanner, onUpdate,
+      currency: user?.currency || 'RON',
     }}>
       {children}
     </AppContext.Provider>

@@ -1,20 +1,19 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import { useApp, defaultServerUrl } from '../lib/AppContext';
 import { COLORS } from '../lib/format';
 import { Button, Card } from '../components/ui';
 
 export default function SettingsScreen() {
-  const { serverUrl, saveServerUrl, users, userId, selectUser, loadUsers, error, connected } = useApp();
+  const { serverUrl, saveServerUrl, currentUser, logout, checkAuth, error, connected } = useApp();
   const [url, setUrl] = useState(serverUrl);
   const [testing, setTesting] = useState(false);
 
   const apply = async () => {
     setTesting(true);
     await saveServerUrl(url);
-    await loadUsers();
+    await checkAuth();
     setTesting(false);
   };
 
@@ -43,17 +42,19 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
-      <Card title="Utilizator" icon="account">
-        {users.map((u) => (
-          <Pressable key={u.id} onPress={() => { selectUser(u.id); router.back(); }} style={styles.user}>
-            <MaterialCommunityIcons name={u.id === userId ? 'radiobox-marked' : 'radiobox-blank'} size={22} color={COLORS.primary} />
-            <View style={{ marginLeft: 10 }}>
-              <Text style={{ fontSize: 15, color: COLORS.text }}>{u.fullName}</Text>
-              <Text style={styles.muted}>{u.email} · {u.currency}</Text>
+      <Card title="Contul meu" icon="account">
+        {currentUser ? (
+          <View style={styles.user}>
+            <MaterialCommunityIcons name="account-circle" size={36} color={COLORS.primary} />
+            <View style={{ marginLeft: 10, flex: 1 }}>
+              <Text style={{ fontSize: 15, color: COLORS.text }}>
+                {currentUser.fullName}{currentUser.role === 'ADMIN' ? ' (admin)' : ''}
+              </Text>
+              <Text style={styles.muted}>{currentUser.email} · {currentUser.currency}</Text>
             </View>
-          </Pressable>
-        ))}
-        {users.length === 0 ? <Text style={styles.muted}>Niciun utilizator incarcat.</Text> : null}
+          </View>
+        ) : null}
+        <Button title="Deconectare" icon="logout" variant="secondary" onPress={logout} style={{ marginTop: 8 }} />
       </Card>
     </ScrollView>
   );

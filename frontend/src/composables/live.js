@@ -13,12 +13,13 @@ const updateListeners = new Set()
 const notificationListeners = new Set()
 let client = null
 
-export function connectLive(userId) {
+export function connectLive(userId, token) {
   disconnectLive()
-  if (!userId) return
+  if (!userId || !token) return
   client = new Client({
     brokerURL: BACKEND_URL.replace(/^http/, 'ws') + '/ws',
     reconnectDelay: 5000,
+    connectHeaders: { Authorization: `Bearer ${token}` }, // serverul accepta doar clienti autentificati
     onConnect: () => {
       live.connected = true
       client.subscribe(`/topic/users/${userId}/notifications`, (msg) => {

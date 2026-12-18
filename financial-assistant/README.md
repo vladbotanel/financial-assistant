@@ -7,8 +7,8 @@ obiective de economisire, plati recurente, notificari in timp real si un asisten
 
 ## Cum se porneste
 
-1. MySQL pornit (serviciul `MySQL80`), cu userul/parola din `src/main/resources/application.properties`.
-   Baza `financial` se creeaza automat.
+1. MySQL pornit (serviciul `MySQL80`). Parola MySQL se pune in `src/main/resources/secret.properties`
+   (copiaza `secret.properties.example`; fisierul nu se urca pe git). Baza `financial` se creeaza automat.
 2. Ollama pornit, cu modelul descarcat: `ollama pull gemma3:1b`
 3. Din IntelliJ: Run pe `FinancialAssistantApplication`, sau din terminal: `mvn spring-boot:run`
 4. Serverul porneste pe **http://localhost:8083**
@@ -16,9 +16,31 @@ obiective de economisire, plati recurente, notificari in timp real si un asisten
 La prima pornire (baza goala) se creeaza automat un **utilizator demo** (id = 1) cu ~3 luni de istoric,
 bugete, obiective si plati recurente. Se poate dezactiva cu `app.demo-data.enabled=false`.
 
-Teste: `mvn test` (ruleaza pe o baza H2 in memorie, nu atinge MySQL-ul). Sunt 30 de teste:
+## Autentificare si roluri
+
+- Oricine isi face cont din pagina **Cont nou** (`POST /api/auth/register`) si intra din **Autentificare**
+  (`POST /api/auth/login`). Parolele se salveaza criptate cu **BCrypt**.
+- La login serverul da un **token** (valabil 7 zile, tabelul `auth_tokens`), trimis apoi la fiecare cerere in
+  headerul `Authorization: Bearer <token>`. Fara token, orice endpoint raspunde **401**.
+- Un **USER** vede si modifica doar datele lui: daca cere conturile / tranzactiile / bugetele altcuiva primeste **403**
+  (`AuthInterceptor` verifica URL-ul si parametrii, `OwnershipBodyAdvice` verifica corpul JSON).
+- **ADMIN** gestioneaza utilizatorii (pagina Utilizatori: lista, roluri, resetare parola, stergere). Ultimul
+  administrator nu poate fi sters.
+- WebSocket-ul cere si el tokenul la conectare, iar fiecare se poate abona doar la topic-urile lui.
+
+Conturi la prima pornire (din `application.properties`, schimba parolele dupa):
+
+| Cont | Email | Parola |
+|---|---|---|
+| Administrator (creat automat daca nu exista niciun admin) | `admin@financial.local` | `admin123` |
+| Utilizatorii creati inainte de login (ex: Student Demo, `demo@financial.local`) | emailul lor | `parola123` |
+
+## Teste
+
+`mvn test` (ruleaza pe o baza H2 in memorie, nu atinge MySQL-ul). Sunt 36 de teste:
 fluxurile principale cap-coada (`FinancialFlowIntegrationTest`), validarea cererilor HTTP si codurile de eroare
-(`ApiValidationTest`, cu MockMvc), conturile (`AccountServiceTest`) si alegerea categoriei (`CategorizationServiceTest`).
+(`ApiValidationTest`, cu MockMvc), login / inregistrare / drepturi (`AuthTest`), conturile (`AccountServiceTest`)
+si alegerea categoriei (`CategorizationServiceTest`).
 
 Validari importante: textele au maxim 255 de caractere, sumele maxim 9.999.999.999.999,99 (cat incape in
 `DECIMAL(15,2)`), lunile invalide intorc 400, iar orice incalcare a unei constrangeri din baza de date intoarce
@@ -28,7 +50,7 @@ Validari importante: textele au maxim 255 de caractere, sumele maxim 9.999.999.9
 
 | Cerinta | Implementare |
 |---|---|
-| **Min. 8 tabele, 3-4 coloane, relationate** | 10 tabele: `users`, `accounts`, `categories`, `transactions`, `transfers`, `budgets`, `savings_goals`, `goal_contributions`, `recurring_payments`, `notifications` - toate legate prin chei straine (vezi diagrama de mai jos) |
+| **Min. 8 tabele, 3-4 coloane, relationate** | 11 tabele: `users`, `accounts`, `categories`, `transactions`, `transfers`, `budgets`, `savings_goals`, `goal_contributions`, `recurring_payments`, `notifications`, `auth_tokens` - toate legate prin chei straine (vezi diagrama de mai jos) |
 | **Min. 12 endpoint-uri CRUD** | ~45 endpoint-uri CRUD pe toate entitatile (vezi lista) |
 | **Min. 5 operatii complexe, min. 2 custom query** | 11 operatii complexe; 9 query-uri custom (JPQL cu `GROUP BY`, constructor expressions, SQL nativ, update/delete in masa) |
 | **Server activ** | WebSocket STOMP (`/ws`): alerte de buget, plati, obiective + evenimente live de date; job programat (`@Scheduled`) zilnic pentru platile recurente |
@@ -46,17 +68,27 @@ users 1───* accounts 1───* transactions *───1 categories *─�
   │            └──* goal_contributions *───1 savings_goals *───1 users
   ├──* budgets *───1 categories
   ├──* recurring_payments ──1 accounts, ──1 categories
-  └──* notifications
+  ├──* notifications
+  └──* auth_tokens (sesiunile de login)
 ```
 
 ## Endpoint-uri
 
-Toate sub `http://localhost:8083/api`. Listele cer `?userId=`.
+Toate sub `http://localhost:8083/api`. Listele cer `?userId=`. In afara de login / inregistrare, toate cer
+headerul `Authorization: Bearer <token>`.
+
+### Autentificare
+| Endpoint | Ce face |
+|---|---|
+| `POST /auth/register` | cont nou (rol USER) + token |
+| `POST /auth/login` | email + parola -> token |
+| `GET /auth/me` | utilizatorul tokenului |
+| `POST /auth/logout` | invalideaza tokenul |
 
 ### CRUD
 | Resursa | Endpoint-uri |
 |---|---|
-| Utilizatori | `GET /users`, `GET /users/{id}`, `POST /users`, `PUT /users/{id}`, `DELETE /users/{id}` (sterge in cascada toate datele) |
+| Utilizatori | `GET /users`, `POST /users`, `DELETE /users/{id}` (sterge in cascada toate datele) - doar ADMIN; `GET /users/{id}`, `PUT /users/{id}` - propriul profil sau ADMIN |
 | Conturi | `GET /accounts?userId=&type=`, `GET /accounts/{id}`, `POST /accounts`, `PUT /accounts/{id}`, `DELETE /accounts/{id}` |
 | Categorii | `GET /categories?userId=&type=`, `GET /categories/{id}`, `POST /categories`, `PUT /categories/{id}`, `DELETE /categories/{id}` |
 | Tranzactii | `GET /transactions?userId=...filtre`, `GET /transactions/{id}`, `POST /transactions`, `PUT /transactions/{id}`, `DELETE /transactions/{id}` |

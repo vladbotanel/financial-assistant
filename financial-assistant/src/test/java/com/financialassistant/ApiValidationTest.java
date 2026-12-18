@@ -4,7 +4,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import com.financialassistant.auth.AuthDtos.LoginRequest;
+import com.financialassistant.auth.AuthService;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -32,17 +35,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.demo-data.enabled=false",
         "ollama.url=http://localhost:1"
 })
-@AutoConfigureMockMvc
 class ApiValidationTest {
     private static final Pattern ID = Pattern.compile("\"id\":(\\d+)");
 
-    @Autowired MockMvc mvc;
+    @Autowired WebApplicationContext context;
+    @Autowired AuthService authService;
+    /** toate cererile din test se fac ca administrator (contul creat de AuthBootstrap) */
+    MockMvc mvc;
 
     long userId;
     long accountId;
 
     @BeforeEach
     void setUp() throws Exception {
+        String token = authService.login(new LoginRequest("admin@financial.local", "admin123")).token();
+        mvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(get("/").header("Authorization", "Bearer " + token))
+                .build();
         userId = create("/api/users", "{\"fullName\":\"Api Test\",\"email\":\"" + UUID.randomUUID() + "@test.ro\"}");
         accountId = create("/api/accounts", "{\"userId\":" + userId + ",\"name\":\"Curent\",\"type\":\"CHECKING\",\"initialBalance\":1000}");
     }

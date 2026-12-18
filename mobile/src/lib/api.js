@@ -9,6 +9,19 @@ export function getBaseUrl() {
   return baseUrl;
 }
 
+/** Tokenul primit la login; se trimite la fiecare cerere in headerul Authorization. */
+let authToken = null;
+let onUnauthorized = null;
+
+export function setAuthToken(token) {
+  authToken = token || null;
+}
+
+/** Functie apelata cand serverul raspunde 401 (sesiune expirata) -> aplicatia revine la ecranul de login. */
+export function setUnauthorizedHandler(fn) {
+  onUnauthorized = fn;
+}
+
 async function request(method, path, { params, body, timeoutMs = 120000 } = {}) {
   const query = params
     ? '?' + new URLSearchParams(
@@ -21,7 +34,10 @@ async function request(method, path, { params, body, timeoutMs = 120000 } = {}) 
   try {
     res = await fetch(`${baseUrl}/api${path}${query}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
@@ -31,6 +47,7 @@ async function request(method, path, { params, body, timeoutMs = 120000 } = {}) 
     clearTimeout(timer);
   }
   if (!res.ok) {
+    if (res.status === 401 && authToken && !path.startsWith('/auth/') && onUnauthorized) onUnauthorized();
     let message = `Eroare ${res.status}`;
     try {
       const data = await res.json();
@@ -42,14 +59,19 @@ async function request(method, path, { params, body, timeoutMs = 120000 } = {}) 
     } catch {
       /* raspuns fara JSON */
     }
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = res.status;
+    throw error;
   }
   const text = await res.text();
   return text ? JSON.parse(text) : null;
 }
 
 export const api = {
-  users: () => request('GET', '/users'),
+  login: (email, password) => request('POST', '/auth/login', { body: { email, password } }),
+  register: (body) => request('POST', '/auth/register', { body }),
+  me: () => request('GET', '/auth/me'),
+  logout: () => request('POST', '/auth/logout'),
   dashboard: (userId) => request('GET', '/reports/dashboard', { params: { userId } }),
   accounts: (userId) => request('GET', '/accounts', { params: { userId } }),
   categories: (userId, type) => request('GET', '/categories', { params: { userId, type } }),
